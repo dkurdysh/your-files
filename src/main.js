@@ -79,7 +79,42 @@ function App(){
    ...options.map(k=>h('label',{key:k},names[k]+' · '+display(k,state[k]),
      h('input',{type:'range',min:0,max:100,value:state[k],'aria-label':names[k],onChange:e=>change(k,+e.target.value)}))),
    h('button',{onClick:reset},'Reset file')):null;
- return h('div',{className:'viewport',ref:viewport,style:{width:'100%',aspectRatio:'1440 / 1100',overflow:'hidden'}},h('main',{className:'stage',style:{transform:'scale(var(--stage-scale, 1))'}},...all.flatMap((file,i)=>[h('div',{key:`strip-${file.id}`,className:'strip',style:{top:file.top+80,background:file.color,zIndex:i*3}}),h('button',{key:`tab-${file.id}`,className:'folder',style:{left:file.x,top:file.top,zIndex:i*3+1},onClick:()=>setActive(file.id),'aria-label':`${file.id} ${file.name}`,'aria-pressed':active===file.id},h('img',{src:asset(`folder-${file.id}.svg`),alt:''}))]),h('section',{className:`panel exact file-${active} ${f.dark?'dark':''}`,style:{top:panelTop,height:active==="26"?605:active==="02"?550:panelHeight,zIndex:index*3+2,'--paper':f.color},'aria-label':f.name},content),h('footer',{className:active==='13'?'footer':'footer shift'},h('img',{className:'footer-art',src:asset('footer.svg?v=2'),alt:'YOUR Files — Student Kurdysh Darina'}),active!=='13'&&h('img',{className:'footer-art credit',src:asset('footer.svg?v=2'),alt:''}),h('button',{className:'plus',title:'Settings and saved files',onClick:()=>setPresetOpen(true),'aria-label':'Settings and saved files'}),h('button',{className:'play',onClick:toggle,disabled:busy,'aria-label':playing?'Stop':'Play'},h('svg',{viewBox:'0 0 72 72'},playing?h('rect',{x:16,y:16,width:40,height:40,fill:'white'}):h('path',{d:'M24 7 59 36 24 65Z',fill:'white'}))),h('div',{className:'message',role:'status'},busy?'Loading audio…':message)),presetOpen&&h('div',{className:'modal-backdrop',onClick:()=>setPresetOpen(false)},h('section',{className:'modal',role:'dialog','aria-modal':true,'aria-label':'Saved files',onClick:e=>e.stopPropagation()},extra,h('h2',null,'Saved files'),h('label',null,`Tempo · ${state.bpm} BPM`,h('input',{type:'range',min:85,max:155,value:state.bpm,onChange:e=>change('bpm',+e.target.value)})),h('p',null,'Save your current sound settings.'),h('input',{value:presetName,placeholder:'Name your file',maxLength:40,onChange:e=>setPresetName(e.target.value)}),h('button',{onClick:()=>{setPresets(s=>[...s,{name:presetName.trim()||`File ${s.length+1}`,state:structuredClone(state)}]);setPresetName('');}},'Save current settings'),...presets.map((p,i)=>h('div',{className:'preset',key:i},h('span',null,p.name),h('button',{onClick:()=>{setState(structuredClone(p.state));setPresetOpen(false);}},'Load'),h('button',{onClick:()=>setPresets(s=>s.filter((_,j)=>j!==i)),'aria-label':`Delete ${p.name}`},'×'))),h('button',{onClick:()=>setPresetOpen(false)},'Close')))));
+ const dialog=useRef(null);
+ useEffect(()=>{
+   if(!presetOpen)return;
+   const el=dialog.current;
+   el.showModal();
+   return ()=>el.close();
+ },[presetOpen]);
+ const close=()=>setPresetOpen(false);
+ const save=e=>{
+   e.preventDefault();
+   const snapshot=structuredClone(state);
+   setPresets(list=>[...list,{name:presetName.trim()||`File ${list.length+1}`,state:snapshot}]);
+   setPresetName('');
+ };
+ const popup=presetOpen&&h('dialog',{
+   ref:dialog,className:'modal','aria-labelledby':'saved-title',
+   onCancel:close,onClick:e=>{if(e.target===e.currentTarget)close();}
+ },
+   h('button',{className:'close-files','aria-label':'Close',onClick:close}),
+   h('section',{className:'saved-folder'},
+     h('h2',{id:'saved-title'},'Saved files'),
+     h('div',{className:'saved-body'},
+       h('form',{onSubmit:save},
+         h('label',{className:'tempo'},'Tempo',h('output',null,state.bpm+' BPM'),
+           h('input',{type:'range','aria-label':'Tempo','aria-valuetext':state.bpm+' BPM',min:85,max:155,
+             value:state.bpm,style:{'--progress':(state.bpm-85)/70},onChange:e=>change('bpm',+e.target.value)})),
+         h('label',{className:'file-label'},'Save your current settings',
+           h('input',{value:presetName,placeholder:'Name your file',maxLength:40,onChange:e=>setPresetName(e.target.value)})),
+         h('button',{className:'save-file',type:'submit'},'Save')),
+       presets.length>0&&h('div',{className:'saved-list','aria-live':'polite'},
+         presets.map((p,i)=>h('div',{className:'preset',key:i},
+           h('span',null,p.name),
+           h('button',{onClick:()=>{setState(structuredClone(p.state));close();}},'Load'),
+           h('button',{onClick:()=>setPresets(s=>s.filter((_,j)=>j!==i)),'aria-label':'Delete '+p.name},'×')))),
+       extra)));
+ return h('div',{className:'viewport',ref:viewport,style:{width:'100%',aspectRatio:'1440 / 1100',overflow:'hidden'}},h('main',{className:'stage',style:{transform:'scale(var(--stage-scale, 1))'}},...all.flatMap((file,i)=>[h('div',{key:`strip-${file.id}`,className:'strip',style:{top:file.top+80,background:file.color,zIndex:i*3}}),h('button',{key:`tab-${file.id}`,className:'folder',style:{left:file.x,top:file.top,zIndex:i*3+1},onClick:()=>setActive(file.id),'aria-label':`${file.id} ${file.name}`,'aria-pressed':active===file.id},h('img',{src:asset(`folder-${file.id}.svg`),alt:''}))]),h('section',{className:`panel exact file-${active} ${f.dark?'dark':''}`,style:{top:panelTop,height:active==="26"?605:active==="02"?550:panelHeight,zIndex:index*3+2,'--paper':f.color},'aria-label':f.name},content),h('footer',{className:active==='13'?'footer':'footer shift'},h('img',{className:'footer-art',src:asset('footer.svg?v=2'),alt:'YOUR Files — Student Kurdysh Darina'}),active!=='13'&&h('img',{className:'footer-art credit',src:asset('footer.svg?v=2'),alt:''}),h('button',{className:'plus',title:'Settings and saved files',onClick:()=>setPresetOpen(true),'aria-label':'Settings and saved files'}),h('button',{className:'play',onClick:toggle,disabled:busy,'aria-label':playing?'Stop':'Play'},h('svg',{viewBox:'0 0 72 72'},playing?h('rect',{x:16,y:16,width:40,height:40,fill:'white'}):h('path',{d:'M24 7 59 36 24 65Z',fill:'white'}))),h('div',{className:'message',role:'status'},busy?'Loading audio…':message)),popup));
 }
 createRoot(document.getElementById('root')).render(h(App));
 
