@@ -1,3 +1,4 @@
+import {capture} from './recording.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {AudioEngine} from './audio.js';
@@ -29,7 +30,62 @@ function App(){
  useEffect(()=>{try{localStorage.setItem('your-files-v2',JSON.stringify(presets));}catch{}},[presets]);
  useEffect(()=>{if(!message)return;let t=setTimeout(()=>setMessage(''),5000);return()=>clearTimeout(t);},[message]);
  const change=(key,value)=>setState(s=>({...s,[key]:value}));const array=(key,i,value)=>setState(s=>({...s,[key]:s[key].map((x,j)=>i===j?value:x)}));
- const toggle=async()=>{if(busyRef.current)return;if(playingRef.current){engine.current?.stop();playingRef.current=false;setPlaying(false);return;}busyRef.current=true;setBusy(true);try{if(!engine.current)engine.current=new AudioEngine(setStep);await engine.current.start(stateRef.current);engine.current.apply(stateRef.current);playingRef.current=true;setPlaying(true);}catch(e){engine.current?.stop();setMessage('Audio could not start: '+e.message);console.error(e);}finally{busyRef.current=false;setBusy(false);}};
+ const recorder=useRef(null),lastUrl=useRef(null);
+ const [recording,setRecording]=useState(false),[seconds,setSeconds]=useState(0),[take,setTake]=useState(null);
+ const [error,setError]=useState('');
+ const stopRecording=async()=>{
+   if(!recorder.current)return;
+   const session=recorder.current;
+   recorder.current=null;
+   setRecording(false);
+   busyRef.current=true;setBusy(true);
+   try{
+     const blob=await session.stop();
+     if(!blob)return;
+     const url=URL.createObjectURL(blob);
+     if(lastUrl.current)URL.revokeObjectURL(lastUrl.current);
+     lastUrl.current=url;
+     const file={url,name:session.name};
+     setTake(file);
+     const link=document.createElement('a');
+     link.href=url;link.download=file.name;
+     document.body.append(link);link.click();link.remove();
+   }finally{busyRef.current=false;setBusy(false);}
+ };
+ useEffect(()=>{
+   if(!recording)return;
+   const timer=setInterval(()=>setSeconds(Math.floor(recorder.current?.elapsed()||0)),250);
+   const warn=e=>{e.preventDefault();e.returnValue='';};
+   window.addEventListener('beforeunload',warn);
+   return ()=>{clearInterval(timer);window.removeEventListener('beforeunload',warn);};
+ },[recording]);
+ const time=[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,'0')).join(':');
+ const record=async e=>{
+   e.preventDefault();
+   if(busyRef.current)return;
+   if(recorder.current){close();await stopRecording();return;}
+   busyRef.current=true;setBusy(true);setError('');
+   try{
+     const audio=engine.current??=new AudioEngine(setStep);
+     await audio.prepare();
+     const session=await capture(audio.limiter,()=>{
+       recorder.current=null;setRecording(false);setError('Recording interrupted. Please try again.');setPresetOpen(true);
+     });
+     const name=presetName.trim().replace(/[\\/:*?"<>|]/g,'-').replace(/\.wav$/i,'');
+     session.name=(name||'Your Files '+new Date().toISOString().slice(0,19).replace(/[T:]/g,'-'))+'.wav';
+     recorder.current=session;
+     if(!playingRef.current){
+       await audio.start(stateRef.current);
+       playingRef.current=true;setPlaying(true);
+     }
+     setSeconds(0);setRecording(true);close();
+   }catch(err){
+     recorder.current?.stop();recorder.current=null;
+     setError('Could not start recording. Try a recent version of Safari or Chrome.');
+     console.error(err);
+   }finally{busyRef.current=false;setBusy(false);}
+ };
+ const toggle=async()=>{if(busyRef.current)return;if(playingRef.current){engine.current?.stop();if(recorder.current)await stopRecording();playingRef.current=false;setPlaying(false);return;}busyRef.current=true;setBusy(true);try{if(!engine.current)engine.current=new AudioEngine(setStep);await engine.current.start(stateRef.current);engine.current.apply(stateRef.current);playingRef.current=true;setPlaying(true);}catch(e){engine.current?.stop();setMessage('Audio could not start: '+e.message);console.error(e);}finally{busyRef.current=false;setBusy(false);}};
  const toggleRef=useRef(toggle);toggleRef.current=toggle;useEffect(()=>{const key=e=>{if(e.code==='Space'&&!['INPUT','BUTTON','TEXTAREA'].includes(e.target.tagName)&&e.target.getAttribute('role')!=='slider'&&!document.querySelector('.modal')){e.preventDefault();toggleRef.current();}};addEventListener('keydown',key);return()=>{removeEventListener('keydown',key);engine.current?.stop();};},[]);
  const all=layout(active);
  if(active==="22")all[1].top=660;
@@ -101,20 +157,24 @@ function App(){
    h('section',{className:'saved-folder'},
      h('h2',{id:'saved-title'},'Saved files'),
      h('div',{className:'saved-body'},
-       h('form',{onSubmit:save},
+       h('form',{onSubmit:record},
          h('label',{className:'tempo'},'Tempo',h('output',null,state.bpm+' BPM'),
            h('input',{type:'range','aria-label':'Tempo','aria-valuetext':state.bpm+' BPM',min:85,max:155,
              value:state.bpm,style:{'--progress':(state.bpm-85)/70},onChange:e=>change('bpm',+e.target.value)})),
-         h('label',{className:'file-label'},'Save your current settings',
-           h('input',{value:presetName,placeholder:'Name your file',maxLength:40,onChange:e=>setPresetName(e.target.value)})),
-         h('button',{className:'save-file',type:'submit'},'Save')),
+         h('label',{className:'file-label'},recording?'Recording · '+time:'Record your live set · WAV',
+           h('input',{disabled:recording,value:presetName,placeholder:'Name your file',maxLength:40,onChange:e=>setPresetName(e.target.value)})),
+         h('button',{className:'save-file',disabled:busy,type:'submit'},busy?'Please wait…':recording?'Stop & Save WAV':'Start recording')),
+       error&&h('p',{role:'alert'},error),
+       take&&h('a',{className:'last-take',href:take.url,download:take.name},'Download again · '+take.name),
+       h('details',{className:'presets'},h('summary',null,'Sound presets ('+presets.length+')'),
+       h('button',{className:'save-preset',onClick:save,disabled:recording},'Save settings in browser'),
        presets.length>0&&h('div',{className:'saved-list','aria-live':'polite'},
          presets.map((p,i)=>h('div',{className:'preset',key:i},
            h('span',null,p.name),
            h('button',{onClick:()=>{setState(structuredClone(p.state));close();}},'Load'),
            h('button',{onClick:()=>setPresets(s=>s.filter((_,j)=>j!==i)),'aria-label':'Delete '+p.name},'×')))),
-       extra)));
- return h('div',{className:'viewport',ref:viewport,style:{width:'100%',aspectRatio:'1440 / 1100',overflow:'hidden'}},h('main',{className:'stage',style:{transform:'scale(var(--stage-scale, 1))'}},...all.flatMap((file,i)=>[h('div',{key:`strip-${file.id}`,className:'strip',style:{top:file.top+80,background:file.color,zIndex:i*3}}),h('button',{key:`tab-${file.id}`,className:'folder',style:{left:file.x,top:file.top,zIndex:i*3+1},onClick:()=>setActive(file.id),'aria-label':`${file.id} ${file.name}`,'aria-pressed':active===file.id},h('img',{src:asset(`folder-${file.id}.svg`),alt:''}))]),h('section',{className:`panel exact file-${active} ${f.dark?'dark':''}`,style:{top:panelTop,height:active==="26"?605:active==="02"?550:panelHeight,zIndex:index*3+2,'--paper':f.color},'aria-label':f.name},content),h('footer',{className:active==='13'?'footer':'footer shift'},h('img',{className:'footer-art',src:asset('footer.svg?v=2'),alt:'YOUR Files — Student Kurdysh Darina'}),active!=='13'&&h('img',{className:'footer-art credit',src:asset('footer.svg?v=2'),alt:''}),h('button',{className:'plus',title:'Settings and saved files',onClick:()=>setPresetOpen(true),'aria-label':'Settings and saved files'}),h('button',{className:'play',onClick:toggle,disabled:busy,'aria-label':playing?'Stop':'Play'},h('svg',{viewBox:'0 0 72 72'},playing?h('rect',{x:16,y:16,width:40,height:40,fill:'white'}):h('path',{d:'M24 7 59 36 24 65Z',fill:'white'}))),h('div',{className:'message',role:'status'},busy?'Loading audio…':message)),popup));
+       ),extra)));
+ return h('div',{className:'viewport',ref:viewport,style:{width:'100%',aspectRatio:'1440 / 1100',overflow:'hidden'}},h('main',{className:'stage',style:{transform:'scale(var(--stage-scale, 1))'}},...all.flatMap((file,i)=>[h('div',{key:`strip-${file.id}`,className:'strip',style:{top:file.top+80,background:file.color,zIndex:i*3}}),h('button',{key:`tab-${file.id}`,className:'folder',style:{left:file.x,top:file.top,zIndex:i*3+1},onClick:()=>setActive(file.id),'aria-label':`${file.id} ${file.name}`,'aria-pressed':active===file.id},h('img',{src:asset(`folder-${file.id}.svg`),alt:''}))]),h('section',{className:`panel exact file-${active} ${f.dark?'dark':''}`,style:{top:panelTop,height:active==="26"?605:active==="02"?550:panelHeight,zIndex:index*3+2,'--paper':f.color},'aria-label':f.name},content),h('footer',{className:active==='13'?'footer':'footer shift'},h('img',{className:'footer-art',src:asset('footer.svg?v=2'),alt:'YOUR Files — Student Kurdysh Darina'}),active!=='13'&&h('img',{className:'footer-art credit',src:asset('footer.svg?v=2'),alt:''}),h('button',{className:'plus',title:'Settings and saved files',onClick:()=>setPresetOpen(true),'aria-label':'Settings and saved files'}),h('button',{className:'play',onClick:toggle,disabled:busy,'aria-label':playing?'Stop':'Play'},h('svg',{viewBox:'0 0 72 72'},playing?h('rect',{x:16,y:16,width:40,height:40,fill:'white'}):h('path',{d:'M24 7 59 36 24 65Z',fill:'white'}))),h('div',{className:'message',role:'status'},busy?'Loading audio…':message)),popup),recording&&!presetOpen&&h('button',{className:'rec-stop',onClick:stopRecording},time+' · Stop & Save WAV'));
 }
 createRoot(document.getElementById('root')).render(h(App));
 

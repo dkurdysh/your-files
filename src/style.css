@@ -79,3 +79,10 @@ html:has(.modal[open]){overflow:hidden}
 .extra-controls h3{margin:1em 0}
 .extra-controls input{display:block;width:100%;margin:.75em 0;accent-color:#111}
 @media(max-width:480px){.saved-folder h2{background-size:100% 100%}.close-files{width:44px;height:44px}}
+
+.rec-stop{position:fixed;top:16px;right:16px;z-index:200;display:flex;align-items:center;gap:12px;padding:14px 20px;border:1px solid #eee;background:#111;color:#fff;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;box-shadow:0 2px 10px #0002}
+.rec-stop:before{content:'';width:12px;height:12px;border-radius:50%;background:#ff4938}
+.last-take,.presets{display:block;color:#444;margin-top:1.2em;font-size:.78em;overflow-wrap:anywhere}
+.presets summary{cursor:pointer}
+.modal .save-preset{margin-top:1em;padding:.6em 1em;background:#eee}
+.modal button:disabled{opacity:.55;cursor:default}

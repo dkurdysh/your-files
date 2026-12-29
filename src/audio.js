@@ -4,7 +4,8 @@ const db=v=>v<=0?-90:20*Math.log10(v/100);
 const ramp=(signal,value)=>signal.rampTo(value,.05);
 export class AudioEngine {
  constructor(onStep){this.onStep=onStep;this.ready=false;this.running=false;this.sequenceId=null;this.n=0;}
- async start(s){await Tone.start();if(!this.ready)await this.init();this.apply(s);this.n=0;this.running=true;Tone.Transport.stop();Tone.Transport.position=0;this.sequenceId=Tone.Transport.scheduleRepeat(t=>this.tick(t),'16n');this.gate.gain.rampTo(.75,.025);Tone.Transport.start('+0.05');}
+ async prepare(){await Tone.start();if(!this.ready)await this.init();}
+ async start(s){await this.prepare();this.apply(s);this.n=0;this.running=true;Tone.Transport.stop();Tone.Transport.position=0;this.sequenceId=Tone.Transport.scheduleRepeat(t=>this.tick(t),'16n');this.gate.gain.rampTo(.75,.025);Tone.Transport.start('+0.05');}
  async init(){
   this.gate=new Tone.Gain(0);this.limiter=new Tone.Limiter(-2);this.scope=new Tone.Waveform(512);this.gate.chain(this.limiter,Tone.Destination);this.limiter.connect(this.scope);
   this.masterFilter=new Tone.Filter(16000,'lowpass');this.masterDist=new Tone.Distortion(.05);this.masterDelay=new Tone.FeedbackDelay('8n.',.2);this.masterDist.wet.value=.15;this.masterDelay.wet.value=.1;this.masterFilter.chain(this.masterDist,this.masterDelay,this.gate);
@@ -26,3 +27,4 @@ export class AudioEngine {
  stop(){this.running=false;if(!this.ready)return;this.gate.gain.rampTo(0,.02);Tone.Transport.stop();if(this.sequenceId!==null){Tone.Transport.clear(this.sequenceId);this.sequenceId=null;}this.bass.triggerRelease();this.lead.releaseAll();this.pad.releaseAll();this.onStep(-1);}
  samples(){return this.ready?this.scope.getValue():null;}
 }
+
